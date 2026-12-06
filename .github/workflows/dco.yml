@@ -1,0 +1,85 @@
+name: Contribution Policy
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  dco:
+    name: DCO
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Verify commit sign-offs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 <<'PY'
+          import json
+          import os
+          import subprocess
+
+          def api(path, paginate=False):
+              cmd = ["gh", "api", path]
+              if paginate:
+                  cmd += ["--paginate", "--slurp"]
+              return json.loads(subprocess.check_output(cmd))
+
+          with open(os.environ["GITHUB_EVENT_PATH"]) as f:
+              event = json.load(f)
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          number = int(event["number"])
+          expected_head = event["pull_request"]["head"]["sha"]
+          endpoint = f"repos/{repo}/pulls/{number}"
+
+          pr = api(endpoint)
+
+          if pr["head"]["sha"] != expected_head:
+              raise SystemExit("PR head changed; rerun required")
+
+          count = pr["commits"]
+
+          if not 1 <= count <= 250:
+              raise SystemExit("Unsupported PR commit count")
+
+          pages = api(endpoint + "/commits?per_page=100", True)
+          commits = [commit for page in pages for commit in page]
+
+          if len(commits) != count:
+              raise SystemExit("Incomplete commit list")
+
+          failures = 0
+
+          for item in commits:
+              commit = item["commit"]
+              author = commit["author"]
+
+              expected = (
+                  f'Signed-off-by: {author["name"]} '
+                  f'<{author["email"]}>'
+              )
+
+              trailers = subprocess.check_output(
+                  ["git", "interpret-trailers", "--parse"],
+                  input=commit["message"],
+                  text=True,
+              )
+
+              if expected not in trailers.splitlines():
+                  print("Missing matching DCO sign-off:",
+                        item["sha"][:12])
+                  failures += 1
+
+          if api(endpoint)["head"]["sha"] != expected_head:
+              raise SystemExit("PR head changed; rerun required")
+
+          if failures:
+              raise SystemExit("DCO verification failed")
+
+          print(f"DCO verified: {count} commit(s)")
+          PY
