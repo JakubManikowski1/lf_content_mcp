@@ -50,3 +50,17 @@ Merging a pull request does not authorize deployment.
 
 Production deployments are separately approved and use
 explicitly reviewed commit identifiers.
+
+## Dependency maintenance
+
+Dependabot proposes dependency updates but does not
+authorize merges or deployments.
+
+- Prioritize security updates.
+- Review dependency and lockfile changes.
+- Review GitHub Actions updates and verify full commit SHAs.
+- Plan major TypeScript and Node.js type upgrades separately.
+- Do not bypass required checks for automated contributors.
+- Maintainers may adopt reviewed bot changes in their own
+  DCO-signed commits, referencing the original pull request.
+- All production deployments require separate authorization.
