@@ -1,0 +1,29 @@
+{
+  "name": "lf_content_mcp",
+  "version": "0.1.0",
+  "description": "Secure draft-only editorial MCP server",
+  "main": "index.js",
+  "scripts": {
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "start:http": "node dist/httpIndex.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
