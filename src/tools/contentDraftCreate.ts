@@ -10,7 +10,15 @@ export function registerContentDraftCreate(server: McpServer) {
         "Create an editorial draft in the configured CMS. " +
         "Use only publication-safe content. " +
         "Remove confidential information and customer data. " +
-        "Requires human editorial review. Cannot publish content.",
+        "Use content_capabilities_get to discover supported formatting and fields. " +
+        "Use content_context_get to select active editorial authors, categories and services. " +
+        "Include verifiable bibliographic sources when available. " +
+        "Never invent source references, legal dates or factual evidence. " +
+        "Use YYYY-MM-DD for editorial and source dates. " +
+        "Editorial notes may contain publication-safe review instructions only. " +
+        "All additional editorial metadata is optional. " +
+        "AI attribution is assigned by the CMS. " +
+        "Requires human editorial review. Cannot verify facts on behalf of a human or publish content.",
       inputSchema: DraftInputSchema,
       annotations: {
         readOnlyHint: false,

@@ -106,6 +106,27 @@ export async function fetchGatewayWithRetry(
     );
   }
 
+  return fetchRepeatableGatewayRequest(input, init);
+}
+
+export async function fetchGatewayReadWithRetry(
+  input: Parameters<typeof fetch>[0],
+  init: RequestInit = {},
+): Promise<Response> {
+  if (
+    init.method?.toUpperCase() !== 'GET' ||
+    init.body != null
+  ) {
+    throw new Error('Gateway read requires a bodyless GET');
+  }
+
+  return fetchRepeatableGatewayRequest(input, init);
+}
+
+async function fetchRepeatableGatewayRequest(
+  input: Parameters<typeof fetch>[0],
+  init: RequestInit,
+): Promise<Response> {
   const total = AbortSignal.timeout(10000);
 
   const budget = init.signal

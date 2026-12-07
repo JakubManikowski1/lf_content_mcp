@@ -5,7 +5,11 @@ for AI-assisted editorial content ingestion.
 
 ## Features
 
-- Draft-only article creation.
+- Dynamic CMS capability discovery.
+- Editorial context discovery.
+- Draft validation without persistence.
+- Draft-only article creation with editorial metadata
+  and structured bibliographic sources.
 - Human-controlled editorial review and publication.
 - Official MCP SDK and Zod validation.
 - Stdio and Streamable HTTP transports.
@@ -81,25 +85,55 @@ Default MCP endpoint:
 
 The transport validates authorization, Host and Origin.
 
-## MCP tool
+## MCP tools
 
-### content_draft_create
+| Tool | Purpose |
+| --- | --- |
+| content_capabilities_get | Discover the current CMS contract and editor capabilities |
+| content_context_get | Discover available authors, categories, services and editorial guidance |
+| content_draft_validate | Validate a draft without persisting it |
+| content_draft_create | Persist an unpublished article draft |
 
-Creates an unpublished editorial article draft.
+### Recommended workflow
 
-Required inputs:
+1. Discover the current CMS capabilities.
+2. Retrieve the current editorial context.
+3. Prepare the article using the supported Markdown format.
+4. Validate the complete draft.
+5. Submit the same validated payload for draft creation.
+
+Validation does not certify factual accuracy, source
+authenticity or successful browser rendering.
+
+### Draft input
+
+Required fields:
 
 - title
 - lead
 - body_markdown
 
-Optional inputs:
+Optional fields:
 
 - seo_title
 - seo_description
 - tags
+- author_id
+- category_id
+- related_service_slugs
+- editorial_notes
+- planned_publish_at
+- legal_as_of
+- next_review_at
+- sources
 
-Successful response:
+Bibliographic sources support structured provenance,
+publication dates, effective dates and citation locators.
+
+The gateway owns the editorial contract and validates
+catalog selections. Source URLs are not automatically fetched.
+
+Successful creation response:
 
     {
       "id": "draft-record-id",
@@ -107,20 +141,34 @@ Successful response:
       "published": false
     }
 
-The tool cannot publish, delete, list or modify existing
-content. Callers cannot select the publication status
-or override the author identity.
+The server cannot retrieve existing articles, modify them,
+delete them or publish them. Selecting a catalog author
+does not override the authenticated integration actor.
 
 ## Gateway contract
 
-The adapter submits JSON using HTTP POST and bearer
-authorization to the configured local gateway endpoint.
+The configured loopback gateway URL points to the draft
+creation endpoint.
 
-The gateway must enforce draft-only persistence and
-return the draft result contract.
+The adapter uses the following sibling endpoints:
 
-Repeated identical requests must be safe. Durable
-idempotency is a gateway responsibility.
+- GET capabilities
+- GET context
+- POST validate
+- POST drafts
+
+All requests require gateway bearer authorization.
+
+The gateway owns authorization, validation, editorial
+policy, persistence, audit logging and durable idempotency.
+
+Compatible changes to the dynamic editor capability
+catalog do not require a new MCP release.
+
+Changes to the static tool input schema or incompatible
+gateway contract changes require coordinated releases.
+
+Repeated identical creation requests must be safe.
 
 ## Reliability
 

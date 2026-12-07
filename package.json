@@ -1,6 +1,6 @@
 {
   "name": "lf_content_mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Secure draft-only editorial MCP server",
   "main": "index.js",
   "scripts": {

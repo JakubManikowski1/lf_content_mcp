@@ -36,12 +36,120 @@ test("HTTP transport rejects missing configuration", () => {
 
 test("Streamable HTTP integration", async t => {
   const calls = [];
+  const validationCalls = [];
+  let validationResponse = {
+    valid: true,
+    issues: [],
+  };
+  const readCalls = [];
+
+  const context = {
+    contract_version: 1,
+
+    authors: [{
+      id: "author-001",
+      name: "Editorial Author",
+      role: "Expert",
+    }],
+
+    categories: [{
+      id: "category-001",
+      type: "article",
+      slug: "finance",
+      title: "Finance",
+    }],
+
+    services: [{
+      slug: "accounting",
+      label: "Accounting",
+      path: "/uslugi/ksiegowosc",
+    }],
+
+    policy: {
+      policy_version: 1,
+      default_language: "pl-PL",
+      guidelines: [
+        "Support factual claims with verifiable sources.",
+        "Human review is mandatory before publication.",
+      ],
+    },
+  };
+
+  let contextResponse = context;
+
+  const capabilities = {
+    contract_version: 1,
+    operations: [
+      "content_capabilities_get",
+      "content_draft_create",
+    ],
+    draft: {
+      type: "article",
+      status: "draft",
+      input_schema: {
+        type: "object",
+        properties: {
+          title: { type: "string", maxLength: 200 },
+          lead: { type: "string" },
+          body_markdown: { type: "string" },
+          future_editor_field: { type: "string" },
+        },
+        required: ["title", "lead", "body_markdown"],
+        additionalProperties: false,
+      },
+    },
+    editor: {
+      body_format: "markdown",
+      future_capability: { supported: true },
+    },
+    policy: {
+      human_review_required: true,
+      publication_allowed: false,
+      confidential_data_allowed: false,
+      customer_data_allowed: false,
+    },
+  };
 
   const gateway = createServer(async (req, res) => {
+    if (req.method === "GET") {
+      readCalls.push({
+        path: req.url,
+        authorization: req.headers.authorization,
+      });
+
+      res.writeHead(200, {
+        "Content-Type": "application/json",
+      });
+
+      res.end(JSON.stringify(
+        req.url === "/integrations/content/context"
+          ? contextResponse
+          : capabilities
+      ));
+      return;
+    }
+
     const chunks = [];
 
     for await (const chunk of req) {
       chunks.push(chunk);
+    }
+
+    if (req.url === "/integrations/content/validate") {
+      validationCalls.push({
+        method: req.method,
+        authorization: req.headers.authorization,
+        body: JSON.parse(
+          Buffer.concat(chunks).toString("utf8")
+        ),
+      });
+
+      res.writeHead(200, {
+        "Content-Type": "application/json",
+      });
+
+      res.end(JSON.stringify(validationResponse));
+      return;
     }
 
     calls.push({
@@ -208,6 +316,11 @@ test("Streamable HTTP integration", async t => {
       "lf-content-mcp"
     );
 
+    assert.equal(
+      message.result.serverInfo.version,
+      "0.2.0"
+    );
+
     assert.ok(message.result.capabilities.tools);
 
     headers["MCP-Protocol-Version"] =
@@ -221,16 +334,119 @@ test("Streamable HTTP integration", async t => {
     await notification.text();
   });
 
-  await t.test("06 - exposes only the draft creation tool", async () => {
+  await t.test("06 - exposes the approved editorial tools", async () => {
     const message = await decode(await rpc({
       id: 6,
       method: "tools/list",
     }));
 
     assert.deepEqual(
-      message.result.tools.map(tool => tool.name),
-      ["content_draft_create"]
+      message.result.tools.map(tool => tool.name).sort(),
+      ["content_capabilities_get", "content_context_get", "content_draft_create", "content_draft_validate"]
     );
+  });
+
+  await t.test("discovers live CMS capabilities", async () => {
+    const message = await decode(await rpc({
+      id: 60,
+      method: "tools/call",
+      params: {
+        name: "content_capabilities_get",
+        arguments: {},
+      },
+    }));
+
+    assert.notEqual(message.result.isError, true);
+
+    assert.deepEqual(
+      JSON.parse(message.result.content[0].text),
+      capabilities,
+    );
+
+    assert.deepEqual(readCalls, [{
+      path: "/integrations/content/capabilities",
+      authorization: "Bearer mock-gateway-token",
+    }]);
+
+    assert.equal(calls.length, 0);
+  });
+
+  await t.test("discovers current editorial context", async () => {
+    const message = await decode(await rpc({
+      id: 61,
+      method: "tools/call",
+      params: {
+        name: "content_context_get",
+        arguments: {},
+      },
+    }));
+
+    assert.notEqual(message.result.isError, true);
+
+    assert.deepEqual(
+      JSON.parse(message.result.content[0].text),
+      context,
+    );
+
+    assert.deepEqual(readCalls.at(-1), {
+      path: "/integrations/content/context",
+      authorization: "Bearer mock-gateway-token",
+    });
+
+    assert.equal(calls.length, 0);
+  });
+
+  await t.test("rejects incompatible context versions", async () => {
+    contextResponse = {
+      ...context,
+      contract_version: 99,
+    };
+
+    try {
+      const message = await decode(await rpc({
+        id: 62,
+        method: "tools/call",
+        params: {
+          name: "content_context_get",
+          arguments: {},
+        },
+      }));
+
+      assert.equal(message.result.isError, true);
+      assert.equal(calls.length, 0);
+    } finally {
+      contextResponse = context;
+    }
+  });
+
+  await t.test("filters unexpected internal context fields", async () => {
+    contextResponse = {
+      ...context,
+      authors: [{
+        ...context.authors[0],
+        internal_account_id: "private-account",
+      }],
+    };
+
+    try {
+      const message = await decode(await rpc({
+        id: 63,
+        method: "tools/call",
+        params: {
+          name: "content_context_get",
+          arguments: {},
+        },
+      }));
+
+      assert.notEqual(message.result.isError, true);
+
+      assert.deepEqual(
+        JSON.parse(message.result.content[0].text),
+        context,
+      );
+    } finally {
+      contextResponse = context;
+    }
   });
 
   await t.test("07 - creates a draft through HTTP MCP", async () => {
@@ -283,5 +499,153 @@ test("Streamable HTTP integration", async t => {
     );
 
     assert.equal(calls.length, 1);
+  });
+
+  await t.test("09 - creates an extended editorial draft", async () => {
+    const extended = {
+      ...draft,
+      author_id: "a".repeat(15),
+      category_id: "b".repeat(15),
+      related_service_slugs: ["ksiegowosc"],
+      editorial_notes: "Verify the cited source.",
+      planned_publish_at: "2026-12-15",
+      legal_as_of: "2026-12-01",
+      next_review_at: "2027-03-01",
+      sources: [{
+        source_type: "official_guidance",
+        title: "Synthetic guidance",
+        url: "https://example.test/guidance",
+        citation_locator: "Section 1",
+        retrieved_at: "2026-12-01",
+      }],
+    };
+
+    const message = await decode(await rpc({
+      id: 9,
+      method: "tools/call",
+      params: {
+        name: "content_draft_create",
+        arguments: extended,
+      },
+    }));
+
+    assert.notEqual(message.result?.isError, true);
+
+    assert.deepEqual(
+      JSON.parse(message.result.content[0].text),
+      {
+        id: "http-test-draft",
+        status: "draft",
+        published: false,
+      },
+    );
+
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1].body, extended);
+
+    assert.equal(
+      calls[1].path,
+      "/integrations/content/drafts",
+    );
+  });
+
+  await t.test("10 - rejects forged human verification", async () => {
+    const message = await decode(await rpc({
+      id: 10,
+      method: "tools/call",
+      params: {
+        name: "content_draft_create",
+        arguments: {
+          ...draft,
+          fact_checked_at: "2026-12-01",
+        },
+      },
+    }));
+
+    assert.ok(
+      message.error ||
+      message.result?.isError === true
+    );
+
+    assert.equal(calls.length, 2);
+  });
+
+  await t.test("validates a draft without creating content", async () => {
+    const message = await decode(await rpc({
+      id: 70,
+      method: "tools/call",
+      params: {
+        name: "content_draft_validate",
+        arguments: draft,
+      },
+    }));
+
+    assert.notEqual(message.result.isError, true);
+
+    assert.deepEqual(
+      JSON.parse(message.result.content[0].text),
+      { valid: true, issues: [] },
+    );
+
+    assert.deepEqual(validationCalls, [{
+      method: "POST",
+      authorization: "Bearer mock-gateway-token",
+      body: draft,
+    }]);
+
+    assert.equal(calls.length, 2);
+  });
+
+  await t.test("returns actionable editorial validation issues", async () => {
+    validationResponse = {
+      valid: false,
+      issues: [{
+        field: "author_id",
+        message: "Unknown or inactive editorial selection",
+      }],
+    };
+
+    const message = await decode(await rpc({
+      id: 71,
+      method: "tools/call",
+      params: {
+        name: "content_draft_validate",
+        arguments: {
+          ...draft,
+          author_id: "a".repeat(15),
+        },
+      },
+    }));
+
+    assert.notEqual(message.result.isError, true);
+
+    assert.deepEqual(
+      JSON.parse(message.result.content[0].text),
+      validationResponse,
+    );
+
+    assert.equal(calls.length, 2);
+  });
+
+  await t.test("rejects inconsistent validation responses", async () => {
+    validationResponse = {
+      valid: true,
+      issues: [{
+        field: "title",
+        message: "Invalid title",
+      }],
+    };
+
+    const message = await decode(await rpc({
+      id: 72,
+      method: "tools/call",
+      params: {
+        name: "content_draft_validate",
+        arguments: draft,
+      },
+    }));
+
+    assert.equal(message.result.isError, true);
+    assert.equal(calls.length, 2);
   });
 });
