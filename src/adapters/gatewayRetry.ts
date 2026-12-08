@@ -42,6 +42,7 @@ function isTransient(
 
 async function bufferSuccess(
   response: Response,
+  maxResponseBytes = 65536,
 ): Promise<Response> {
   if (!response.body) return response;
 
@@ -58,11 +59,11 @@ async function bufferSuccess(
 
       size += value.byteLength;
 
-      if (size > 65536) {
+      if (size > maxResponseBytes) {
         await reader.cancel().catch(() => undefined);
 
         throw new Error(
-          'Gateway response exceeds 64 KiB',
+          `Gateway response exceeds ${maxResponseBytes / 1024} KiB`,
         );
       }
 
@@ -112,6 +113,7 @@ export async function fetchGatewayWithRetry(
 export async function fetchGatewayReadWithRetry(
   input: Parameters<typeof fetch>[0],
   init: RequestInit = {},
+  maxResponseBytes = 65536,
 ): Promise<Response> {
   if (
     init.method?.toUpperCase() !== 'GET' ||
@@ -120,12 +122,13 @@ export async function fetchGatewayReadWithRetry(
     throw new Error('Gateway read requires a bodyless GET');
   }
 
-  return fetchRepeatableGatewayRequest(input, init);
+  return fetchRepeatableGatewayRequest(input, init, maxResponseBytes);
 }
 
 async function fetchRepeatableGatewayRequest(
   input: Parameters<typeof fetch>[0],
   init: RequestInit,
+  maxResponseBytes = 65536,
 ): Promise<Response> {
   const total = AbortSignal.timeout(10000);
 
@@ -159,7 +162,7 @@ async function fetchRepeatableGatewayRequest(
       // Consume the complete success response within
       // the retry boundary. A truncated 201 can be retried.
       if (response.ok) {
-        return await bufferSuccess(response);
+        return await bufferSuccess(response, maxResponseBytes);
       }
 
       if (
@@ -197,4 +200,40 @@ async function fetchRepeatableGatewayRequest(
   }
 
   throw new Error('Gateway retry exhausted');
+}
+
+// Image processing has a different latency budget.
+// Do not automatically retry an active import.
+export async function fetchGatewayAssetOnce(
+  input: Parameters<typeof fetch>[0],
+  init: RequestInit,
+): Promise<Response> {
+  if (
+    init.method !== "POST" ||
+    typeof init.body !== "string"
+  ) {
+    throw new Error("Asset import requires a JSON POST");
+  }
+
+  const deadline = AbortSignal.timeout(40000);
+
+  const signal = init.signal
+    ? AbortSignal.any([deadline, init.signal])
+    : deadline;
+
+  const response = await fetch(input, {
+    ...init,
+    signal,
+    redirect: "error",
+  });
+
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+
+    throw new Error(
+      `Content Gateway returned HTTP ${response.status}`,
+    );
+  }
+
+  return bufferSuccess(response);
 }
