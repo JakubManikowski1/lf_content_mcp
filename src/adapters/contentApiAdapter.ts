@@ -1,4 +1,10 @@
 import {
+  AssetImportInputSchema,
+  AssetImportResultSchema,
+  type AssetImportResult,
+} from "../assetSchema.js";
+
+import {
   ContentContextSchema,
   type ContentContext,
 } from "../contextSchema.js";
@@ -6,6 +12,7 @@ import {
 import {
   fetchGatewayWithRetry,
   fetchGatewayReadWithRetry,
+  fetchGatewayAssetOnce,
 } from "./gatewayRetry.js";
 
 import {
@@ -19,6 +26,8 @@ import {
   type DraftValidationResult,
   type DraftResult
 } from "../schema.js";
+
+import { ImagePromptInputSchema, ImagePromptResultSchema } from "../imagePromptSchema.js";
 
 export interface GatewayConfig {
   url: string;
@@ -164,6 +173,57 @@ export async function validateDraft(
   }
 
   return DraftValidationResultSchema.parse(
+    await response.json(),
+  );
+}
+
+export async function getImagePrompt(input: unknown, config: GatewayConfig) {
+  const payload = ImagePromptInputSchema.parse(input);
+  const url = validatedGatewayUrl(config);
+  if (!url.pathname.endsWith("/drafts")) throw new Error("Unexpected draft endpoint path");
+  url.pathname = url.pathname.slice(0, -"/drafts".length) + "/images/prompt/" + payload.article_id;
+  const response = await fetchGatewayReadWithRetry(url, {
+    method: "GET",
+    headers: { Accept: "application/json", Authorization: `Bearer ${config.token}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(10000),
+  }, 768 * 1024);
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(`Content Gateway returned HTTP ${response.status}`);
+  }
+  const result = ImagePromptResultSchema.parse(await response.json());
+  if (result.article_id !== payload.article_id) throw new Error("Unexpected article reference");
+  return result;
+}
+
+export async function importAsset(
+  input: unknown,
+  config: GatewayConfig,
+): Promise<AssetImportResult> {
+  const payload = AssetImportInputSchema.parse(input);
+  const url = validatedGatewayUrl(config);
+
+  if (!url.pathname.endsWith("/drafts")) {
+    throw new Error("Unexpected draft endpoint path");
+  }
+
+  url.pathname =
+    url.pathname.slice(0, -"/drafts".length) +
+    "/assets/import";
+
+  const response = await fetchGatewayAssetOnce(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": `Bearer ${config.token}`,
+    },
+    body: JSON.stringify(payload),
+    redirect: "error",
+  });
+
+  return AssetImportResultSchema.parse(
     await response.json(),
   );
 }

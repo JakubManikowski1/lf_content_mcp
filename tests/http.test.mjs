@@ -318,7 +318,7 @@ test("Streamable HTTP integration", async t => {
 
     assert.equal(
       message.result.serverInfo.version,
-      "0.2.0"
+      "0.2.1"
     );
 
     assert.ok(message.result.capabilities.tools);
