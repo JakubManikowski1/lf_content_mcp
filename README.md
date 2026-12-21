@@ -215,3 +215,7 @@ Copyright 2026 Lhotse Finance.
 
 See LICENSE and NOTICE for details.
 See CONTRIBUTING.md for contribution requirements.
+
+## HTML widget import
+
+Use LF_CONTENT_WIDGET_IMPORT=1 on both the loopback gateway and the MCP server after media readiness checks. LF_CONTENT_ASSET_IMPORT=1 is also required here. Use a numeric loopback URL ending in /drafts. The content_widget_upload tool accepts approved self-contained HTML attachments only. It never publishes. Follow the widget instructions returned by content_capabilities_get.

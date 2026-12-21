@@ -1,3 +1,4 @@
+import { registerContentWidgetUpload } from "./tools/contentWidgetUpload.js";
 import { registerContentAssetUpload } from "./tools/contentAssetUpload.js";
 import { registerContentImagePromptGet } from "./tools/contentImagePromptGet.js";
 import { registerContentDraftValidate } from "./tools/contentDraftValidate.js";
@@ -20,6 +21,7 @@ export function createServer() {
 
   if (process.env.LF_CONTENT_ASSET_IMPORT === "1") {
     registerContentAssetUpload(server);
+    if (process.env.LF_CONTENT_WIDGET_IMPORT === "1") registerContentWidgetUpload(server);
     registerContentImagePromptGet(server);
   }
 
